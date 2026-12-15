@@ -147,8 +147,12 @@
     }
     // 인증 직후 바로가기 — 피드·내 현황은 다른 화면에 있으니 길을 열어 준다
     document.addEventListener('cs:submitted', () => {
-      const box = $('formMsg');
+      // 인증 결과 팝업이 떠 있으면 그 안에, 아니면 위쪽 안내 아래에 바로가기를 붙인다
+      const pop = $('resultPopup');
+      const inPopup = !!(pop && pop.open);
+      const box = inPopup ? $('resultPopupExtra') : $('formMsg');
       if (!box) return;
+      const closePop = () => { if (inPopup && pop.open) pop.close(); };
       const old = box.querySelector('.quick-go');
       if (old) old.remove();
       const wrap = document.createElement('div');
@@ -157,14 +161,15 @@
         + '<button type="button" data-go="feed">다른 분들 글 보기</button>'
         + '<button type="button" data-go="me">내 현황 보기</button>'
         + '<a href="content.html">커밍쏜의 추천 콘텐츠 보기 →</a>';
-      wrap.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => activate(b.dataset.go)));
+      wrap.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { closePop(); activate(b.dataset.go); }));
       // 인증 직후가 자랑하고 싶은 순간 — 내 현황으로 넘어가 바로 인증 카드를 띄운다
       wrap.querySelector('[data-card]').addEventListener('click', () => {
+        closePop();
         activate('me');
         setTimeout(() => { const b = $('myCardShare'); if (b) b.click(); }, 150);
       });
       box.appendChild(wrap);
-      box.scrollIntoView({ block: 'center' });
+      if (!inPopup) box.scrollIntoView({ block: 'center' });
     });
   }
 

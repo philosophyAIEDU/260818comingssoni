@@ -34,6 +34,15 @@ addSubs(today, 60); addSubs(shift(-1), 40);
 store.col('analyticsDaily').set(today, { posts: { s1_seed30: { n: 8, read: 90 }, s1_seed31: { n: 4, read: 30 } },
   authors: { s1_p35: { season: 's1', pid: 'p35', n: 5, read: 900 }, s1_p20: { season: 's1', pid: 'p20', n: 2, read: 300 } } }); addSubs(shift(-2), 50); addSubs(shift(-3), 50); addSubs(shift(-4), 50);
 
+
+/** [인증하기]를 누르고, 결과 팝업이 뜨면 [확인]으로 닫는다 */
+async function submitAndClose(pg) {
+  await pg.click('#submitBtn');
+  await pg.waitForSelector('#resultPopup[open]', { timeout: 8000 });
+  await pg.click('#resultPopup [data-ok]');
+  await pg.waitForFunction(() => !document.getElementById('resultPopup').open);
+}
+
 (async () => {
   const chromeArgs = {};
   const browserApp = await chromium.launch();
@@ -65,7 +74,9 @@ store.col('analyticsDaily').set(today, { posts: { s1_seed30: { n: 8, read: 90 },
   }
   const feedCount = (page) => page.locator('#socialFeedList .feed-item').count();
   // 피드는 기본이 추천 많은 순 20건이라 새 글(추천 0)은 첫 쪽에 없다 — 이름 검색으로 좁혀 본다
-  const searchFeed = async (page, name) => { await page.fill('#feedSearch', name); await page.waitForTimeout(250); };
+  // 메뉴 하나 = 화면 하나(PC도) — 피드를 보려면 [피드] 화면으로, 글을 쓰려면 [인증] 화면으로 옮긴다
+  const showPane = (page, pane) => page.evaluate((p) => CS.Tabs.activate(p), pane);
+  const searchFeed = async (page, name) => { await showPane(page, 'feed'); await page.fill('#feedSearch', name); await page.waitForTimeout(250); };
   const feedText = (page) => page.locator('#socialFeedList').textContent();
 
   // 1) 첫 기기: 명단 100명·오늘 60건·어제 40건·그 앞 3일 150건이 화면에 나오고, Firestore를 직접 읽은 건 내 글 조회 정도
@@ -102,7 +113,7 @@ store.col('analyticsDaily').set(today, { posts: { s1_seed30: { n: 8, read: 90 },
   assert(browser.reads - readsBefore <= 3, '이름을 고른 뒤 Firestore 직접 읽기(저장 전 확인 1건 등): ' + (browser.reads - readsBefore) + ' ' + browser.log.slice(-4).join(' | '));
   await page.fill('#sentence', '서버 스냅샷 전에도 내 글은 바로 보여요');
   await page.fill('#reflection', '내가 쓴 글이 피드에 바로 떠야 합니다');
-  await page.click('#submitBtn');
+  await submitAndClose(page);
   await page.waitForFunction(() => /인증이 저장되었습니다/.test(document.querySelector('#formMsg').textContent));
   assert.equal(browser.writes - writesBefore, 1, '인증 저장은 Firestore에 직접 1번 쓰기');
   assert.equal([...store.col('submissions').values()].filter((s) => s.sentence.includes('내 글은 바로')).length, 1);
@@ -114,10 +125,12 @@ store.col('analyticsDaily').set(today, { posts: { s1_seed30: { n: 8, read: 90 },
   await searchFeed(page, '멤버099');
   await page.waitForFunction(() => document.querySelector('#socialFeedList').textContent.includes('서버 스냅샷 전에도 내 글은 바로 보여요'), null, { timeout: 15000 });
   // 내 글 고치기 → 새로고침해도 고친 내용
+  await showPane(page, 'certify');
   await page.selectOption('#participant', { label: '멤버099' });
   await page.waitForFunction(() => document.querySelector('#sentence').value.includes('서버 스냅샷'));
+  await showPane(page, 'certify');
   await page.fill('#sentence', '고친 문장입니다');
-  await page.click('#submitBtn');
+  await submitAndClose(page);
   await searchFeed(page, '멤버099');
   await page.waitForFunction(() => document.querySelector('#socialFeedList').textContent.includes('고친 문장입니다'));
   await page.reload();
@@ -177,6 +190,7 @@ store.col('analyticsDaily').set(today, { posts: { s1_seed30: { n: 8, read: 90 },
   const nicks = () => page.locator('#socialFeedList .feed-nick').allTextContents();
   await page.waitForFunction(() => /멤버030/.test(document.querySelector('#socialFeedList .feed-nick').textContent));
   assert.deepEqual((await nicks()).slice(0, 2).map((n) => n.replace(/[^\w가-힣]/g, '')), ['멤버030', '멤버031'], '오늘: 많이 읽힌 글 순');
+  await showPane(page, 'feed');
   await page.selectOption('#feedDateSelect', shift(-1));
   await page.waitForFunction(() => /멤버035/.test(document.querySelector('#socialFeedList .feed-nick').textContent));
   assert.deepEqual((await nicks()).slice(0, 2).map((n) => n.replace(/[^\w가-힣]/g, '')), ['멤버035', '멤버020'], '거의 안 읽힌 날: 오래 읽힌 사람 순');

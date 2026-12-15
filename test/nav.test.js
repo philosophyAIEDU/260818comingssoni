@@ -12,6 +12,15 @@ let pass = 0, fail = 0;
 const errs = [];
 const t = (n, c, x) => (c ? (pass++, console.log('  ok  ', n)) : (fail++, console.log('  FAIL', n, x === undefined ? '' : JSON.stringify(x))));
 
+
+/** [인증하기]를 누르고, 결과 팝업이 뜨면 [확인]으로 닫는다 */
+async function submitAndClose(pg) {
+  await pg.click('#submitBtn');
+  await pg.waitForSelector('#resultPopup[open]', { timeout: 8000 });
+  await pg.click('#resultPopup [data-ok]');
+  await pg.waitForFunction(() => !document.getElementById('resultPopup').open);
+}
+
 (async () => {
   const browser = await chromium.launch();
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
@@ -249,10 +258,10 @@ const t = (n, c, x) => (c ? (pass++, console.log('  ok  ', n)) : (fail++, consol
     await page.selectOption('#participant', { label: '커밍쏜' }); await page.waitForTimeout(200);
     t(`${W}: 다른 화면에 다녀와도 쓰던 글 복원(임시 저장)`, (await page.inputValue('#sentence')) === `작성 중 문장 ${W}`, await page.inputValue('#sentence'));
     // 기존 인증 기능 그대로
-    await page.click('#submitBtn'); await page.waitForTimeout(600);
-    t(`${W}: 인증 제출 동작`, /인증|완료|저장/.test(await page.textContent('#formMsg')), (await page.textContent('#formMsg')).slice(0, 40));
-    t(`${W}: 인증 직후 "다른 분들 글 보기 · 내 현황 보기" 바로가기(PC에도)`, await page.isVisible('#formMsg .quick-go'));
-    await page.click('#formMsg .quick-go [data-go="feed"]'); await page.waitForTimeout(250);
+    await page.click('#submitBtn'); await page.waitForSelector('#resultPopup[open]'); await page.waitForTimeout(400);
+    t(`${W}: 인증 제출 동작(결과 팝업)`, /인증|완료|저장/.test(await page.textContent('#resultPopup')), (await page.textContent('#resultPopup')).slice(0, 40));
+    t(`${W}: 인증 직후 팝업 안에 "다른 분들 글 보기 · 내 현황 보기" 바로가기(PC에도)`, await page.isVisible('#resultPopup .quick-go'));
+    await page.click('#resultPopup .quick-go [data-go="feed"]'); await page.waitForTimeout(250);
     t(`${W}: 바로가기 → 인증 피드 화면 · 메뉴 표시`, await page.isVisible('#feedCard') && !(await page.isVisible('#certifyCard')) && (await current(page)).join() === 'feed');
     await ctx.close();
   }
