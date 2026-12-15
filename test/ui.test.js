@@ -28,6 +28,15 @@ const pinSeason = (body, opts) => body
   + ((opts && opts.awardPopup) ? '' : NO_AWARD_POPUP);
 const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console.log('  FAIL', n, x === undefined ? '' : JSON.stringify(x)));
 
+
+/** [인증하기]를 누르고, 결과 팝업이 뜨면 [확인]으로 닫는다 */
+async function submitAndClose(pg) {
+  await pg.click('#submitBtn');
+  await pg.waitForSelector('#resultPopup[open]', { timeout: 8000 });
+  await pg.click('#resultPopup [data-ok]');
+  await pg.waitForFunction(() => !document.getElementById('resultPopup').open, null, { timeout: 5000 });
+}
+
 (async () => {
   const browser = await chromium.launch();
   /* PC도 메뉴 하나 = 화면 하나(js/tabs.js)라, 넓은 화면 검사에서 다른 화면(피드·내 현황 등)의 요소를 다룰 때는
@@ -209,8 +218,27 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   await page.selectOption('#participant', { label: '커밍쏜' });
   await page.fill('#sentence', '과정을 팔면 결과를 기다리는 시간마저 팬이 된다.');
   await page.fill('#reflection', '결과가 나오기 전에도 보여줄 것이 있다는 말이 위로가 됐다.');
+  // 두 항목 중 하나라도 비면: 팝업으로 무엇이 빠졌는지 알리고, 닫으면 빈 칸으로
+  await page.fill('#reflection', '');
   await page.click('#submitBtn');
-  await page.waitForTimeout(500);
+  await page.waitForSelector('#resultPopup[open]', { timeout: 5000 });
+  t('빈 칸이 있으면 실패 팝업', (await page.getAttribute('#resultPopup', 'data-kind')) === 'bad'
+    && /인증하지 못했어요/.test(await page.textContent('#resultPopupTitle')) && /읽고 느낀 점/.test(await page.textContent('#resultPopupBody')),
+    await page.textContent('#resultPopupBody'));
+  t('실패 팝업은 확인 버튼에 초점', await page.evaluate(() => document.activeElement && document.activeElement.matches('#resultPopup [data-ok]')));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.getElementById('resultPopup').open, null, { timeout: 5000 });
+  t('팝업을 닫으면 비어 있는 칸(느낀 점)으로 초점', await page.evaluate(() => document.activeElement && document.activeElement.id === 'reflection'));
+  t('위쪽 안내에도 같은 내용이 남음', /읽고 느낀 점/.test(await page.textContent('#formMsg')));
+  await page.fill('#reflection', '결과가 나오기 전에도 보여줄 것이 있다는 말이 위로가 됐다.');
+  await page.click('#submitBtn');
+  await page.waitForSelector('#resultPopup[open]', { timeout: 5000 });
+  t('제출 성공 팝업', (await page.getAttribute('#resultPopup', 'data-kind')) === 'ok' && /인증이 저장되었습니다/.test(await page.textContent('#resultPopupBody')),
+    await page.textContent('#resultPopupBody'));
+  await page.mouse.click(5, 5); // 바깥(어두운 곳)을 눌러도 닫힘
+  await page.waitForFunction(() => !document.getElementById('resultPopup').open, null, { timeout: 5000 });
+  t('바깥을 누르면 팝업이 닫힘', true);
+  await page.waitForTimeout(300);
   t('제출 성공 메시지', /인증이 저장되었습니다/.test(await page.textContent('#formMsg')));
   t('인증하면 이 기기의 이용현황이 그 멤버(참여자 ID·시즌)로 이어짐', await page.evaluate(() => {
     const m = JSON.parse(localStorage.getItem('personalmakers.analytics.member') || 'null');
@@ -233,7 +261,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
 
   // 같은 날 재제출 → 덮어쓰기
   await page.fill('#sentence', '팬이 되는 순간을 함께 만든다.');
-  await page.click('#submitBtn');
+  await submitAndClose(page);
   await page.waitForTimeout(400);
   t('수정 후에도 인증 1건', (await page.textContent('#stVerified')) === '1');
 
@@ -243,7 +271,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   t('참가자 전환 시 폼 비워짐', (await page.inputValue('#sentence')) === '');
   await page.fill('#sentence', '읽는다는 건 버티는 일이다.');
   await page.fill('#reflection', '오늘은 30분만 읽었다.');
-  await page.click('#submitBtn');
+  await submitAndClose(page);
   await page.waitForTimeout(400);
 
   // ── 참가자 화면: 삭제 버튼 제거 & 전체 진행현황 ──
@@ -909,7 +937,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
 
   await dayPage.fill('#sentence', '늦게라도 기록 남김');
   await dayPage.fill('#reflection', '지각이지만 남겨봄');
-  await dayPage.click('#submitBtn');
+  await submitAndClose(dayPage);
   await dayPage.waitForTimeout(400);
   t('지각 제출 안내 메시지', /미인증\(X\)으로 집계/.test(await dayPage.textContent('#formMsg')));
   t('피드에 지각 배지 노출', (await dayPage.textContent('#socialFeedList')).includes('지각'));
@@ -935,7 +963,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   t('과거 인증 재선택 시 버튼이 수정 모드로 표시됨', (await dayPage.textContent('#submitBtn')).includes('수정'));
 
   await dayPage.fill('#sentence', '늦었지만 다시 고쳐 씀');
-  await dayPage.click('#submitBtn');
+  await submitAndClose(dayPage);
   await dayPage.waitForTimeout(400);
   t('과거 인증글 수정 후 안내 메시지', /인증이 저장되었습니다/.test(await dayPage.textContent('#formMsg')));
 
@@ -951,7 +979,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   await dayPage.waitForTimeout(300); // certifyDate 기본값은 오늘 — 그대로 제출
   await dayPage.fill('#sentence', '오늘은 제때 제출');
   await dayPage.fill('#reflection', '늦지 않게 남겼다');
-  await dayPage.click('#submitBtn');
+  await submitAndClose(dayPage);
   await dayPage.waitForTimeout(400);
 
   await dayPage.goto(BASE + '/feed-all.html');
@@ -982,7 +1010,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   await dayPage.waitForTimeout(300);
   await dayPage.fill('#sentence', '다른사람의 오늘 인증');
   await dayPage.fill('#reflection', '다른사람 소감');
-  await dayPage.click('#submitBtn');
+  await submitAndClose(dayPage);
   await dayPage.waitForTimeout(400);
 
   await dayPage.goto(BASE + '/feed-all.html');
@@ -1165,7 +1193,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
     await finishPage.waitForTimeout(150);
     await finishPage.fill('#sentence', `${i + 1}일차 인상 깊은 문장`);
     await finishPage.fill('#reflection', `${i + 1}일차 느낀 점`);
-    await finishPage.click('#submitBtn');
+    await submitAndClose(finishPage);
     await finishPage.waitForTimeout(300);
   }
 
@@ -1997,7 +2025,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
   await koPage.evaluate(() => { document.getElementById('submitBtn').disabled = false; });
   await koPage.fill('#sentence', '테스트 문장');
   await koPage.fill('#reflection', '테스트 느낀 점');
-  await koPage.click('#submitBtn');
+  await submitAndClose(koPage);
   await koPage.waitForTimeout(300);
   t('버튼을 강제로 풀어도 제출 시점에 다시 막힘',
     (await koPage.textContent('#formMsg')).includes('참여가 종료된'));
@@ -2354,10 +2382,15 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
     await m.fill('#sentence', '휴대폰에서 남긴 문장');
     await m.fill('#reflection', '탭 화면에서도 잘 된다');
     await m.click('#submitBtn');
-    await m.waitForTimeout(500);
-    t('휴대폰: 인증 직후 "다른 분들 글 보기 · 내 현황 보기" 바로가기', await vis('#formMsg .quick-go'));
-    t('휴대폰: 인증 직후 "오늘 인증 카드 만들기" 버튼도 바로 뜸', await vis('#formMsg .quick-go [data-card]'));
-    await m.click('#formMsg .quick-go [data-go="me"]');
+    await m.waitForSelector('#resultPopup[open]', { timeout: 5000 });
+    await m.waitForTimeout(300);
+    t('휴대폰: 인증 결과는 화면 한가운데 팝업으로', await vis('#resultPopup') && /인증 완료/.test(await m.textContent('#resultPopupTitle')));
+    t('휴대폰: 인증 직후 팝업 안에 "다른 분들 글 보기 · 내 현황 보기" 바로가기', await vis('#resultPopup .quick-go'));
+    t('휴대폰: 인증 직후 "오늘 인증 카드 만들기" 버튼도 바로 뜸', await vis('#resultPopup .quick-go [data-card]'));
+    const box = await m.locator('#resultPopup').boundingBox();
+    t('휴대폰: 팝업이 화면 안에 다 들어옴', box && box.x >= 0 && box.x + box.width <= 360 + 1 && box.y >= 0, box);
+    await m.click('#resultPopup .quick-go [data-go="me"]');
+    t('휴대폰: 바로가기를 누르면 팝업이 닫힘', !(await m.evaluate(() => document.getElementById('resultPopup').open)));
     await m.waitForTimeout(200);
     t('휴대폰: 바로가기로 [내 현황] — 이름을 골랐으니 내 기록 카드가 보임', await vis('#myCard') && !(await vis('#myEmpty')));
     // ── 남의 글 읽기(스레드형) — 360px 폰에서 본문 폭·줄바꿈·긴 글 접기 ──
@@ -2369,7 +2402,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
       + '이게 신용을 쌓는 첫걸음이 될 수 있을까? 해 보고 다음 주에 다시 적어 보겠다. 끝까지 읽어 주셔서 고맙습니다.';
     await m.fill('#sentence', '“돈을 벌지 말고 신용을 벌어라.”');
     await m.fill('#reflection', LONG);
-    await m.click('#submitBtn');
+    await submitAndClose(m);
     await m.waitForTimeout(500);
     await m.click('#tabbar [data-go="feed"]'); // 숨어 있던 탭이 열리는 순간 긴 글 접기를 다시 잰다
     await m.waitForTimeout(250);
@@ -2483,7 +2516,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
     await n.fill('#participantSearch', '김현');
     await n.fill('#sentence', '김현우의 문장');
     await n.fill('#reflection', '김현우의 느낀 점');
-    await n.click('#submitBtn');
+    await submitAndClose(n);
     await n.waitForTimeout(400);
     const stored = () => n.evaluate(() => JSON.parse(localStorage.getItem('comingsoon.reading.v1.submissions')));
     t('이름 칸이 정확한 이름이 아니면 저장하지 않고 다시 고르라고 안내',
@@ -2492,7 +2525,7 @@ const t = (n, c, x) => c ? (pass++, console.log('  ok  ', n)) : (fail++, console
     await n.fill('#participantSearch', '김현우');
     await n.fill('#sentence', '김현우의 문장');
     await n.fill('#reflection', '김현우의 느낀 점');
-    await n.click('#submitBtn');
+    await submitAndClose(n);
     await n.waitForTimeout(500);
     const after = await stored();
     t('이름 칸에 보이는 사람(김현우) 이름으로 저장됨',

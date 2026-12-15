@@ -27,6 +27,41 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
     el.innerHTML = text ? `<div class="note ${kind || 'info'}">${text}</div>` : '';
   }
 
+  /* 인증하기 결과 팝업 — 성공·실패를 화면 한가운데에 띄운다(위쪽 안내만으로는 스크롤 위치에 따라 놓치기 쉬워서).
+   * 위쪽 #formMsg에도 같은 안내를 남겨, 팝업을 닫은 뒤에도 무슨 일이 있었는지 볼 수 있다.
+   * after: 팝업을 닫은 뒤 할 일(예: 이름 목록 열기). <dialog>를 못 쓰는 브라우저는 기본 알림창으로. */
+  const POPUP_TITLE = { ok: '인증 완료!', warn: '저장했어요 (마감 이후)', bad: '인증하지 못했어요' };
+  let popupAfter = null;
+  function popup(kind, html, after) {
+    const d = $('resultPopup');
+    if (!d || typeof d.showModal !== 'function') {
+      const tmp = document.createElement('div'); tmp.innerHTML = html;
+      alert(`${POPUP_TITLE[kind] || ''}\n${tmp.textContent.trim()}`);
+      if (after) after();
+      return;
+    }
+    if (d.open) { popupAfter = null; d.close(); }
+    d.dataset.kind = kind;
+    $('resultPopupTitle').textContent = POPUP_TITLE[kind] || '';
+    $('resultPopupBody').innerHTML = html;
+    $('resultPopupExtra').replaceChildren();
+    popupAfter = after || null;
+    d.showModal();
+    d.querySelector('[data-ok]').focus();
+  }
+  (function bindPopup() {
+    const d = $('resultPopup');
+    if (!d) return;
+    d.querySelector('[data-ok]').addEventListener('click', () => d.close());
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); // 바깥(어두운 곳)을 눌러도 닫힘
+    d.addEventListener('close', () => { const f = popupAfter; popupAfter = null; if (f) f(); });
+  })();
+  /** 인증하기 결과: 위쪽 안내 + 팝업 */
+  function report(html, kind, after) {
+    msg($('formMsg'), html, kind);
+    popup(kind, html, after);
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -1620,9 +1655,8 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
     if (typed && (!picked || comboLabel(picked) !== typed)) {
       const p = participantByTyped(typed);
       if (!p) {
-        msg($('formMsg'), `이름 칸의 '${esc(typed)}'은(는) 아직 선택되지 않았습니다. 이름을 입력한 뒤 ` +
-          '아래 목록에서 <strong>본인 이름을 눌러</strong> 선택해 주세요.', 'bad');
-        openCombo();
+        report(`이름 칸의 '${esc(typed)}'은(는) 아직 선택되지 않았습니다. 이름을 입력한 뒤 ` +
+          '아래 목록에서 <strong>본인 이름을 눌러</strong> 선택해 주세요.', 'bad', openCombo);
         return;
       }
       // 글을 쓰는 중이라 폼을 다시 불러오지 않고(쓴 글이 지워지지 않게) 선택만 맞춘다.
@@ -1633,17 +1667,17 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
       if ($('meWho')) $('meWho').value = pid;
       CS.ShareCard.rememberMe(pid);
     }
-    if (!pid || !typed) { msg($('formMsg'), '참여 아이디를 선택해 주세요.', 'bad'); return; }
+    if (!pid || !typed) { report('참여 아이디(이름)를 먼저 선택해 주세요.', 'bad'); return; }
 
     if (!canSubmitToday()) {
-      msg($('formMsg'),
+      report(
         `인증은 챌린지 기간(${U.longLabel(CONFIG.startDate)} ~ ${U.longLabel(CONFIG.endDate)})에만 제출할 수 있습니다.`, 'bad');
       return;
     }
 
     const p = participants.find((x) => x.id === pid);
     if (p && p.status === 'out') {
-      msg($('formMsg'), '참여가 종료된 이름입니다. 이 이름으로는 더 이상 인증을 제출할 수 없습니다.', 'bad');
+      report('참여가 종료된 이름입니다. 이 이름으로는 더 이상 인증을 제출할 수 없습니다.', 'bad');
       applyOutLock(p);
       return;
     }
@@ -1657,7 +1691,9 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
       reflection: $('reflection').value.trim()
     };
     if (!payload.sentence || !payload.reflection) {
-      msg($('formMsg'), '두 항목을 모두 작성해 주세요.', 'bad');
+      const missing = [!payload.sentence && '인상 깊었던 구절', !payload.reflection && '읽고 느낀 점'].filter(Boolean).join('·');
+      report(`<strong>${missing}</strong>을(를) 적어 주세요. 두 항목을 모두 작성해야 인증할 수 있어요.`, 'bad',
+        () => $(payload.sentence ? 'reflection' : 'sentence').focus());
       return;
     }
 
@@ -1668,12 +1704,14 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
       loadedForm = { sentence: $('sentence').value, reflection: $('reflection').value }; // 저장한 내용 = 불러온 내용
       if (window.PMTrack) window.PMTrack.setMember(pid, CONFIG.seasonId); // 이용 통계를 이 멤버 이름으로(운영진만 봄)
       const late = U.isLate(date, saved.createdAt);
-      msg($('formMsg'),
+      report(
         `<strong>${esc(payload.nickname)}</strong> 님, ${U.shortLabel(payload.date)} 인증이 저장되었습니다.` +
         (late
           ? ' <strong>다만 마감을 넘겨 미인증(X)으로 집계됩니다.</strong> 기록은 남았어요!'
           : ' 오늘도 수고하셨어요! 📖'),
         late ? 'warn' : 'ok');
+      // 휴대폰 탭 화면(js/tabs.js)은 이 신호를 받아 팝업 안에 "피드 보기 · 내 현황 보기" 바로가기를 띄운다.
+      document.dispatchEvent(new CustomEvent('cs:submitted', { detail: { late } }));
       $('submitBtn').textContent = '인증 수정하기';
       paintCertifyDateWarn(date);
 
@@ -1684,11 +1722,9 @@ CS.FEED_API = true; // 멤버 화면: 명단·글 목록은 서버 스냅샷으�
       feedVisibleCount = FEED_PAGE_SIZE;
       await refreshSocialFeed();
       await calculateRanksAndFame();
-      // 휴대폰 탭 화면(js/tabs.js)은 이 신호를 받아 "피드 보기 · 내 현황 보기" 바로가기를 띄운다.
-      document.dispatchEvent(new CustomEvent('cs:submitted', { detail: { late } }));
       $('myCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
-      msg($('formMsg'), `저장 실패: ${esc(err.message)}`, 'bad');
+      report(`저장하지 못했어요: ${esc(err.message)}<br>인터넷 연결을 확인하고 다시 [인증하기]를 눌러 주세요. 쓰신 글은 그대로 남아 있어요.`, 'bad');
     } finally {
       $('submitBtn').disabled = false;
     }

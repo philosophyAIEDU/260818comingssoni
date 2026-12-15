@@ -6,6 +6,15 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8765';
 const D1 = '2026-11-03', D2 = '2026-11-04';
 const START = '2026-10-26', END = '2026-11-22';
 
+
+/** [인증하기]를 누르고, 결과 팝업이 뜨면 [확인]으로 닫는다 */
+async function submitAndClose(pg) {
+  await pg.click('#submitBtn');
+  await pg.waitForSelector('#resultPopup[open]', { timeout: 8000 });
+  await pg.click('#resultPopup [data-ok]');
+  await pg.waitForFunction(() => !document.getElementById('resultPopup').open);
+}
+
 (async () => {
   const browser = await chromium.launch();
   const errors = [];
@@ -50,7 +59,7 @@ const START = '2026-10-26', END = '2026-11-22';
   assert(!/오늘/.test(await page.locator(`#certifyDate option[value="${D1}"]`).textContent()), '어제 날짜에서 "오늘" 표시가 빠진다');
   assert(await page.locator('#certifyDateWarn').isHidden());
   await page.fill('#sentence', '다음 날 쓴 문장'); await page.fill('#reflection', '다음 날 느낌');
-  await page.click('#submitBtn');
+  await submitAndClose(page);
   await page.waitForFunction(() => /인증이 저장되었습니다/.test(document.querySelector('#formMsg').textContent));
   let all = await subs(page);
   assert.equal(all.find((s) => s.date === D2).sentence, '다음 날 쓴 문장', '그날(다음 날) 글로 저장');
